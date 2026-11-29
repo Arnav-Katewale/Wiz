@@ -15,6 +15,7 @@ from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import Image
+from std_srvs.srv import Trigger
 from wiz_interfaces.msg import Telemetry
 
 from wiz_terrain.terrain import COST_MAX, UNKNOWN
@@ -340,4 +341,65 @@ def test_terrain_node_starts_empty_when_load_file_is_missing(tmp_path):
         assert node.accumulated_map.observations.sum() == 0
         node.destroy_node()
     finally:
+        rclpy.shutdown()
+
+
+def _call_save_map(nodes, client_node):
+    client = client_node.create_client(Trigger, '/wiz/terrain/save_map')
+    assert client.wait_for_service(timeout_sec=5.0), 'save_map service not offered'
+    future = client.call_async(Trigger.Request())
+    assert _spin_until(nodes, future.done, timeout_sec=5.0), 'save_map did not answer'
+    return future.result()
+
+
+def test_terrain_node_saves_map_on_request(tmp_path):
+    """Calling /wiz/terrain/save_map writes the current map without shutting down."""
+    path = str(tmp_path / 'on_demand.npz')
+    rclpy.init()
+    camera = CameraNode()
+    terrain = TerrainNode(parameter_overrides=[
+        Parameter('map_save_path', Parameter.Type.STRING, path),
+    ])
+    talker = Node('test_save_service_talker')
+    pub = talker.create_publisher(Telemetry, '/wiz/telemetry', 10)
+
+    def publish_and_check():
+        pub.publish(_telemetry(-1.0, 0.5, 1.0))
+        return terrain.accumulated_map.observations.sum() > 0
+
+    try:
+        assert _spin_until([camera, terrain, talker], publish_and_check, timeout_sec=10.0)
+        camera.destroy_node()          # stop new frames so the map holds still
+        camera = None
+        answer = _call_save_map([terrain, talker], talker)
+        assert answer.success, answer.message
+        assert path in answer.message
+        saved_obs = terrain.accumulated_map.observations.copy()
+        saved_cost = terrain.accumulated_map.mean_cost()
+
+        copy = TerrainNode(parameter_overrides=[
+            Parameter('map_load_path', Parameter.Type.STRING, path),
+        ])
+        assert np.array_equal(copy.accumulated_map.observations, saved_obs)
+        assert np.array_equal(copy.accumulated_map.mean_cost(), saved_cost)
+        copy.destroy_node()
+    finally:
+        if camera is not None:
+            camera.destroy_node()
+        talker.destroy_node()
+        terrain.destroy_node()
+        rclpy.shutdown()
+
+
+def test_terrain_node_save_map_fails_without_save_path():
+    rclpy.init()
+    terrain = TerrainNode()
+    talker = Node('test_save_service_no_path')
+    try:
+        answer = _call_save_map([terrain, talker], talker)
+        assert not answer.success
+        assert 'map_save_path' in answer.message
+    finally:
+        talker.destroy_node()
+        terrain.destroy_node()
         rclpy.shutdown()

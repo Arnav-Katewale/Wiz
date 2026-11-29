@@ -94,6 +94,16 @@ QoS is kept at simple reliable defaults for now. Revisit once real sensors
 are attached (e.g. best-effort + smaller depth for a high-rate raw sensor
 stream, where losing an occasional sample is fine but backpressure isn't).
 
+## Services
+
+| Service                   | Type               | Node           |
+|---------------------------|--------------------|----------------|
+| `/wiz/terrain/save_map`   | `std_srvs/Trigger` | `terrain_node` |
+
+`/wiz/terrain/save_map` writes the accumulated map to `map_save_path` now and
+answers `success` plus the file path; it answers `success: false` if
+`map_save_path` is not set or the write fails.
+
 ## Messages
 
 - `SystemHealth`: `header`, `armed`, `flight_mode`, `battery_voltage`,
@@ -158,7 +168,8 @@ history. Past that, a new observation `c` moves the cell's cost by
 of averaging over all time. `map_confidence_full_at` must not exceed it.
 
 The map can survive restarts: with `map_save_path` set, `terrain_node` writes
-it to that `.npz` file at shutdown; with `map_load_path` set, it restores it at
+it to that `.npz` file at shutdown and whenever `/wiz/terrain/save_map` is
+called (so a crash only loses changes since the last save); with `map_load_path` set, it restores it at
 startup. A saved map with a different size, resolution or origin is refused
 (the node will not start), and a missing load file starts an empty map.
 

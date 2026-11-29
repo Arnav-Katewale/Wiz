@@ -20,6 +20,10 @@ Subscribes to camera frames and publishes two grids:
   map cells are larger than frame cells. This is a count of observations,
   not a probability that the cost is correct.
 
+The map can be saved to ``map_save_path`` at any time by calling the
+``/wiz/terrain/save_map`` service (``std_srvs/Trigger``), and is saved there
+again at shutdown.
+
 A message with an unset (zero) stamp is timed by when it arrived instead.
 
 ``nav_msgs/OccupancyGrid`` is reused as the transport because it is a standard
@@ -40,6 +44,7 @@ from cv_bridge import CvBridge, CvBridgeError
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
 from sensor_msgs.msg import Image
+from std_srvs.srv import Trigger
 from wiz_interfaces.msg import Telemetry
 
 from wiz_terrain.map_grid import AccumulatedMap
@@ -104,7 +109,8 @@ class TerrainNode(Node):
         self.declare_parameter('pose_hold_s', 0.2)
         # Observations of a cell after which its confidence reads 100.
         self.declare_parameter('map_confidence_full_at', 10)
-        # Map persistence (empty = off): restore at start, save at shutdown.
+        # Map persistence (empty = off): restore at start; save at shutdown
+        # and whenever /wiz/terrain/save_map is called.
         # A missing load file just means an empty map (e.g. the first run).
         self.declare_parameter('map_load_path', '')
         self.declare_parameter('map_save_path', '')
@@ -174,6 +180,9 @@ class TerrainNode(Node):
         )
         self._overlay_pub = self.create_publisher(
             Image, '/wiz/terrain/overlay', 10
+        )
+        self._save_srv = self.create_service(
+            Trigger, '/wiz/terrain/save_map', self._on_save_map
         )
         self._watchdog = self.create_timer(1.0, self._check_frame_timeout)
 
@@ -372,17 +381,30 @@ class TerrainNode(Node):
         except CvBridgeError as exc:
             self.get_logger().error(f'failed to publish overlay image: {exc}')
 
+    def _save_map(self):
+        """Write the map to map_save_path; return (success, message)."""
+        if not self._map_save_path:
+            return False, 'map_save_path is not set'
+        try:
+            self._map.save(self._map_save_path)
+        except OSError as exc:
+            self.get_logger().error(f'could not save terrain map: {exc}')
+            return False, f'could not save terrain map: {exc}'
+        message = f'saved terrain map to {self._map_save_path}'
+        self.get_logger().info(message)
+        return True, message
+
+    def _on_save_map(self, request, response):
+        response.success, response.message = self._save_map()
+        return response
+
     def destroy_node(self):
         self.get_logger().info(
             f'terrain_node shutting down after {self._frames_processed} frames '
             f'processed, {self._frames_rejected} rejected'
         )
         if self._map_save_path:
-            try:
-                self._map.save(self._map_save_path)
-                self.get_logger().info(f'saved terrain map to {self._map_save_path}')
-            except OSError as exc:
-                self.get_logger().error(f'could not save terrain map: {exc}')
+            self._save_map()
         super().destroy_node()
 
 
