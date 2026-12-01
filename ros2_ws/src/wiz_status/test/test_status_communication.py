@@ -1,7 +1,9 @@
 import time
 
+import pytest
 import rclpy
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 
 from wiz_status.status_publisher import StatusPublisher
 from wiz_interfaces.msg import SystemHealth, Telemetry, SensorReading
@@ -62,4 +64,34 @@ def test_sustained_delivery_over_multiple_ticks():
     finally:
         publisher.destroy_node()
         listener.destroy_node()
+        rclpy.shutdown()
+
+
+def test_telemetry_is_published_faster_than_health():
+    """Telemetry runs on its own timer (default 10 Hz); health stays at 2 Hz."""
+    rclpy.init()
+    publisher = StatusPublisher()
+    listener = Node('test_listener_rates')
+    count = {'health': 0, 'telemetry': 0}
+    listener.create_subscription(
+        SystemHealth, '/wiz/system_health', lambda m: count.__setitem__('health', count['health'] + 1), 10)
+    listener.create_subscription(
+        Telemetry, '/wiz/telemetry', lambda m: count.__setitem__('telemetry', count['telemetry'] + 1), 50)
+    try:
+        assert _spin_until([publisher, listener], lambda: count['health'] >= 4, timeout_sec=5.0)
+        assert count['telemetry'] >= 3 * count['health']
+    finally:
+        publisher.destroy_node()
+        listener.destroy_node()
+        rclpy.shutdown()
+
+
+def test_invalid_telemetry_rate_rejected():
+    rclpy.init()
+    try:
+        with pytest.raises(ValueError):
+            StatusPublisher(parameter_overrides=[
+                Parameter('telemetry_rate_hz', Parameter.Type.DOUBLE, 0.0),
+            ])
+    finally:
         rclpy.shutdown()

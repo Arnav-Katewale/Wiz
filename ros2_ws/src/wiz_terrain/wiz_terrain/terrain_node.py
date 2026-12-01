@@ -372,6 +372,11 @@ class TerrainNode(Node):
     def accumulated_map(self) -> AccumulatedMap:
         return self._map
 
+    @property
+    def frames_without_pose(self) -> int:
+        """Frames left out of the map because no pose was known for their time."""
+        return self._frames_without_pose
+
     def _publish_overlay_image(self, result, source_msg: Image) -> None:
         try:
             overlay = render_overlay(result, self._config)

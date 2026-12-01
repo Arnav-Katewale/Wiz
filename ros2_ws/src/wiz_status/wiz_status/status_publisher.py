@@ -8,26 +8,39 @@ from geometry_msgs.msg import Point, Quaternion, Vector3
 
 from wiz_interfaces.msg import SystemHealth, Telemetry, SensorReading
 
-PUBLISH_RATE_HZ = 2.0
+PUBLISH_RATE_HZ = 2.0          # health and sensor messages
+# Telemetry (the pose) has its own, faster rate: terrain_node only uses a pose
+# up to pose_hold_s (0.2 s) after the newest one, so at 2 Hz most camera
+# frames had no pose and were left out of the map. Flight controllers
+# typically stream position at 10 Hz or more.
+DEFAULT_TELEMETRY_RATE_HZ = 10.0
 LOW_BATTERY_THRESHOLD = 20.0
 BATTERY_DRAIN_PER_TICK = 0.05
 
 
 class StatusPublisher(Node):
 
-    def __init__(self):
-        super().__init__('status_publisher')
+    def __init__(self, **kwargs):
+        super().__init__('status_publisher', **kwargs)
 
         self._health_pub = self.create_publisher(SystemHealth, '/wiz/system_health', 10)
         self._telemetry_pub = self.create_publisher(Telemetry, '/wiz/telemetry', 10)
         self._sensor_pub = self.create_publisher(SensorReading, '/wiz/sensor_data', 10)
 
+        self.declare_parameter('telemetry_rate_hz', DEFAULT_TELEMETRY_RATE_HZ)
+        telemetry_rate_hz = float(self.get_parameter('telemetry_rate_hz').value)
+        if telemetry_rate_hz <= 0:
+            self.get_logger().error(f'telemetry_rate_hz must be > 0, got {telemetry_rate_hz}')
+            raise ValueError(f'telemetry_rate_hz must be > 0, got {telemetry_rate_hz}')
+
         self._battery_percent = 100.0
         self._start_time = time.monotonic()
 
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._tick)
+        self.create_timer(1.0 / telemetry_rate_hz, self._publish_telemetry)
         self.get_logger().info(
-            f'status_publisher started, publishing simulated telemetry at {PUBLISH_RATE_HZ:.1f} Hz'
+            f'status_publisher started: simulated health and sensor data at '
+            f'{PUBLISH_RATE_HZ:.1f} Hz, simulated telemetry at {telemetry_rate_hz:.1f} Hz'
         )
 
     def _header(self) -> Header:
@@ -39,7 +52,6 @@ class StatusPublisher(Node):
     def _tick(self):
         self._battery_percent = max(0.0, self._battery_percent - BATTERY_DRAIN_PER_TICK)
         self._publish_health()
-        self._publish_telemetry()
         self._publish_sensor_reading()
 
     def _publish_health(self):

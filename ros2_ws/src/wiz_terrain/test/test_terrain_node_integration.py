@@ -20,6 +20,7 @@ from wiz_interfaces.msg import Telemetry
 
 from wiz_terrain.terrain import COST_MAX, UNKNOWN
 from wiz_terrain.terrain_node import TerrainNode
+from wiz_status.status_publisher import StatusPublisher
 from wiz_vision.camera_node import CameraNode
 
 
@@ -402,4 +403,36 @@ def test_terrain_node_save_map_fails_without_save_path():
     finally:
         talker.destroy_node()
         terrain.destroy_node()
+        rclpy.shutdown()
+
+
+def test_simulated_telemetry_puts_most_frames_in_the_map():
+    """With status_publisher as the pose source, few frames lack a pose.
+
+    At the old 2 Hz telemetry rate about 60% of frames were left out of the
+    map (pose_hold_s is 0.2 s); at the default 10 Hz almost none should be.
+    """
+    from rclpy.executors import SingleThreadedExecutor
+    rclpy.init()
+    nodes = [StatusPublisher(), CameraNode(), TerrainNode()]
+    terrain = nodes[2]
+    executor = SingleThreadedExecutor()
+    for node in nodes:
+        executor.add_node(node)
+    try:
+        deadline = time.monotonic() + 10.0
+        while terrain.latest_pose is None and time.monotonic() < deadline:
+            executor.spin_once(timeout_sec=0.05)
+        assert terrain.latest_pose is not None, 'no pose from status_publisher'
+        skipped0, frames0 = terrain.frames_without_pose, terrain._frames_processed
+        end = time.monotonic() + 4.0
+        while time.monotonic() < end:
+            executor.spin_once(timeout_sec=0.05)
+        frames = terrain._frames_processed - frames0
+        skipped = terrain.frames_without_pose - skipped0
+        assert frames >= 20
+        assert skipped <= 0.1 * frames, f'{skipped} of {frames} frames had no pose'
+    finally:
+        for node in nodes:
+            node.destroy_node()
         rclpy.shutdown()
