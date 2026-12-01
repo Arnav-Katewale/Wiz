@@ -1,7 +1,9 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -12,6 +14,9 @@ def generate_launch_description():
     grid_cols = LaunchConfiguration('grid_cols')
     assumed_altitude_m = LaunchConfiguration('assumed_altitude_m')
     camera_hfov_deg = LaunchConfiguration('camera_hfov_deg')
+    simulated_telemetry = LaunchConfiguration('simulated_telemetry')
+    map_save_path = LaunchConfiguration('map_save_path')
+    map_load_path = LaunchConfiguration('map_load_path')
 
     return LaunchDescription([
         DeclareLaunchArgument('source_type', default_value='synthetic'),
@@ -23,6 +28,21 @@ def generate_launch_description():
         # there is no altitude telemetry yet.
         DeclareLaunchArgument('assumed_altitude_m', default_value='3.0'),
         DeclareLaunchArgument('camera_hfov_deg', default_value='70.0'),
+        # The map needs a pose on /wiz/telemetry. With no flight controller
+        # attached, status_publisher supplies SIMULATED telemetry (a slow
+        # 1 m circle), so the map fills; turn it off when real telemetry runs.
+        DeclareLaunchArgument('simulated_telemetry', default_value='true'),
+        # Map persistence; empty = off (see terrain_node).
+        DeclareLaunchArgument('map_save_path', default_value=''),
+        DeclareLaunchArgument('map_load_path', default_value=''),
+
+        Node(
+            package='wiz_status',
+            executable='status_publisher',
+            name='status_publisher',
+            output='screen',
+            condition=IfCondition(simulated_telemetry),
+        ),
 
         Node(
             package='wiz_vision',
@@ -45,6 +65,9 @@ def generate_launch_description():
                 'grid_cols': grid_cols,
                 'assumed_altitude_m': assumed_altitude_m,
                 'camera_hfov_deg': camera_hfov_deg,
+                # Typed as strings so an empty path stays '' (off).
+                'map_save_path': ParameterValue(map_save_path, value_type=str),
+                'map_load_path': ParameterValue(map_load_path, value_type=str),
             }],
         ),
     ])
