@@ -77,15 +77,27 @@ source_path:=/path/to/video.mp4` to run it against a real video. See
 ### Terrain mapping
 
 Turns camera frames into a **single-frame, camera-relative traversability
-grid**: how hard each patch of ground in view would be to cross.
+grid** (`/wiz/terrain/grid`): how hard each patch of ground in view would be
+to cross. Using the drone pose from `/wiz/telemetry`, every frame is also
+merged into a **persistent map** in the `map` frame (`/wiz/terrain/map`),
+with a per-cell confidence grid (`/wiz/terrain/map_confidence`, 0..100 by
+observation count).
 
 ```bash
-ros2 launch wiz_bringup terrain.launch.py        # camera + terrain
+ros2 launch wiz_bringup terrain.launch.py        # camera + terrain + simulated telemetry
 ros2 launch wiz_bringup terrain.launch.py source_type:=file source_path:=/path/to/video.mp4
+ros2 launch wiz_bringup terrain.launch.py map_save_path:=/tmp/map.npz map_load_path:=/tmp/map.npz
+ros2 service call /wiz/terrain/save_map std_srvs/srv/Trigger   # save now
 ```
 
-View it with an OccupancyGrid display on `/wiz/terrain/grid` in `rviz2`, or
-the annotated overlay:
+With no flight controller attached, the launch file starts `status_publisher`
+for **simulated** telemetry (a slow 1 m circle) so the map fills; pass
+`simulated_telemetry:=false` once real telemetry is published. With
+`map_save_path` set the map is saved at shutdown and on each `save_map` call;
+`map_load_path` restores it at startup.
+
+View the grids with OccupancyGrid displays in `rviz2` (fixed frame `map` for
+the map), or the annotated overlay:
 
 ```bash
 ros2 run rqt_image_view rqt_image_view /wiz/terrain/overlay
@@ -101,11 +113,10 @@ python3 scripts/render_terrain_demo.py --input photo.jpg  # your own image
 Grid cells carry a **traversability cost**, not an occupancy probability:
 `0` clear, `100` impassable, `-1` unknown.
 
-**Scope and limits.** Each frame produces an independent grid; nothing is
-accumulated and no pose is consumed, so this is not a persistent world map.
+**Scope and limits.** The map uses a 2-D pose (x, y, heading) only.
 Metric scale is derived from *declared* `assumed_altitude_m` and
 `camera_hfov_deg` parameters assuming a nadir camera over flat ground — an
 assumption, not a measurement, because there is no altitude telemetry yet.
-Pose input, frame-to-map transformation and multi-frame accumulation are
-Sprint 5 work. All testing to date is on synthetic or file-based imagery:
+With the simulated telemetry, the map shows where frames *would* land; it is
+not a map of a real place. All testing to date is on synthetic or file-based imagery:
 there has been **no real-terrain, field or in-flight validation**.
