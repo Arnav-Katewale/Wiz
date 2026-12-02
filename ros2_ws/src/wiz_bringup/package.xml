@@ -13,6 +13,8 @@
   <exec_depend>wiz_status</exec_depend>
   <exec_depend>wiz_vision</exec_depend>
   <exec_depend>wiz_terrain</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <test_depend>python3-yaml</test_depend>
   <exec_depend>ros2launch</exec_depend>
 
   <export>

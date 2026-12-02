@@ -1,3 +1,6 @@
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
@@ -17,6 +20,9 @@ def generate_launch_description():
     simulated_telemetry = LaunchConfiguration('simulated_telemetry')
     map_save_path = LaunchConfiguration('map_save_path')
     map_load_path = LaunchConfiguration('map_load_path')
+    rviz = LaunchConfiguration('rviz')
+    rviz_config = os.path.join(
+        get_package_share_directory('wiz_bringup'), 'rviz', 'terrain.rviz')
 
     return LaunchDescription([
         DeclareLaunchArgument('source_type', default_value='synthetic'),
@@ -35,6 +41,16 @@ def generate_launch_description():
         # Map persistence; empty = off (see terrain_node).
         DeclareLaunchArgument('map_save_path', default_value=''),
         DeclareLaunchArgument('map_load_path', default_value=''),
+        # rviz2 with the saved terrain view (map, confidence, overlay).
+        DeclareLaunchArgument('rviz', default_value='false'),
+
+        Node(
+            package='rviz2',
+            executable='rviz2',
+            name='rviz2',
+            arguments=['-d', rviz_config],
+            condition=IfCondition(rviz),
+        ),
 
         Node(
             package='wiz_status',

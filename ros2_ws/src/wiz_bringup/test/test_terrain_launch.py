@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 
+import yaml
+
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
@@ -39,6 +41,7 @@ def test_terrain_launch_declares_map_arguments():
     assert args['simulated_telemetry'] == 'true'
     assert args['map_save_path'] == ''
     assert args['map_load_path'] == ''
+    assert args['rviz'] == 'false'
 
 
 def test_terrain_launch_starts_simulated_telemetry_by_default():
@@ -51,3 +54,16 @@ def test_terrain_launch_can_leave_out_simulated_telemetry():
     assert _started_executables(_description(), simulated_telemetry='false') == [
         'camera_node', 'terrain_node',
     ]
+
+
+def test_terrain_launch_starts_rviz_only_when_asked():
+    assert 'rviz2' not in _started_executables(_description())
+    assert 'rviz2' in _started_executables(_description(), rviz='true')
+
+
+def test_rviz_view_shows_the_terrain_map_topics():
+    config = yaml.safe_load((LAUNCH_FILE.parents[1] / 'rviz' / 'terrain.rviz').read_text())
+    manager = config['Visualization Manager']
+    assert manager['Global Options']['Fixed Frame'] == 'map'
+    topics = {d['Topic']['Value'] for d in manager['Displays'] if 'Topic' in d}
+    assert topics == {'/wiz/terrain/map', '/wiz/terrain/map_confidence', '/wiz/terrain/overlay'}

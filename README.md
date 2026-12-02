@@ -88,6 +88,7 @@ ros2 launch wiz_bringup terrain.launch.py        # camera + terrain + simulated 
 ros2 launch wiz_bringup terrain.launch.py source_type:=file source_path:=/path/to/video.mp4
 ros2 launch wiz_bringup terrain.launch.py map_save_path:=/tmp/map.npz map_load_path:=/tmp/map.npz
 ros2 service call /wiz/terrain/save_map std_srvs/srv/Trigger   # save now
+ros2 launch wiz_bringup terrain.launch.py rviz:=true             # with the rviz2 view
 ```
 
 With no flight controller attached, the launch file starts `status_publisher`
@@ -96,8 +97,11 @@ for **simulated** telemetry (a slow 1 m circle) so the map fills; pass
 `map_save_path` set the map is saved at shutdown and on each `save_map` call;
 `map_load_path` restores it at startup.
 
-View the grids with OccupancyGrid displays in `rviz2` (fixed frame `map` for
-the map), or the annotated overlay:
+`rviz:=true` opens rviz2 with a saved view (`wiz_bringup/rviz/terrain.rviz`,
+fixed frame `map`, top-down): the map as a costmap, the confidence grid
+(switched off by default because it covers the map) and the overlay image.
+The single-frame `/wiz/terrain/grid` is not in it: it is in `base_link`, and
+nothing publishes a `map` to `base_link` transform yet. The overlay on its own:
 
 ```bash
 ros2 run rqt_image_view rqt_image_view /wiz/terrain/overlay
