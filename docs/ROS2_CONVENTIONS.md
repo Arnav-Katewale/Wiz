@@ -125,7 +125,9 @@ Following REP-103 / REP-105:
 - Units are SI: meters, meters/second, radians, radians/second.
 - `header.frame_id` on every message is `base_link` (the drone body frame:
   x-forward, y-left, z-up) until a localization/SLAM sprint introduces
-  `odom` and `map`.
+  `odom` and `map`; the terrain map is the exception (`map`).
+- TF: `telemetry_tf` (`wiz_status`) publishes `map` -> `base_link` from each
+  `/wiz/telemetry` pose. There is no `odom` frame yet.
 
 ## Logging and error handling
 

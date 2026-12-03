@@ -22,6 +22,7 @@ setup(
         'console_scripts': [
             'status_publisher = wiz_status.status_publisher:main',
             'status_subscriber = wiz_status.status_subscriber:main',
+            'telemetry_tf = wiz_status.telemetry_tf:main',
         ],
     },
 )

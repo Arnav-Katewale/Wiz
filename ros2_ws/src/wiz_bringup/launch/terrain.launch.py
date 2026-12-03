@@ -52,6 +52,13 @@ def generate_launch_description():
             condition=IfCondition(rviz),
         ),
 
+        # Telemetry pose -> TF map -> base_link, so rviz2 can place base_link data.
+        Node(
+            package='wiz_status',
+            executable='telemetry_tf',
+            name='telemetry_tf',
+            output='screen',
+        ),
         Node(
             package='wiz_status',
             executable='status_publisher',

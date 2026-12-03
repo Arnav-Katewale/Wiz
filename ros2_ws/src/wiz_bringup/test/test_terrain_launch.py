@@ -46,13 +46,13 @@ def test_terrain_launch_declares_map_arguments():
 
 def test_terrain_launch_starts_simulated_telemetry_by_default():
     assert _started_executables(_description()) == [
-        'camera_node', 'status_publisher', 'terrain_node',
+        'camera_node', 'status_publisher', 'telemetry_tf', 'terrain_node',
     ]
 
 
 def test_terrain_launch_can_leave_out_simulated_telemetry():
     assert _started_executables(_description(), simulated_telemetry='false') == [
-        'camera_node', 'terrain_node',
+        'camera_node', 'telemetry_tf', 'terrain_node',
     ]
 
 
@@ -66,4 +66,8 @@ def test_rviz_view_shows_the_terrain_map_topics():
     manager = config['Visualization Manager']
     assert manager['Global Options']['Fixed Frame'] == 'map'
     topics = {d['Topic']['Value'] for d in manager['Displays'] if 'Topic' in d}
-    assert topics == {'/wiz/terrain/map', '/wiz/terrain/map_confidence', '/wiz/terrain/overlay'}
+    assert topics == {
+        '/wiz/terrain/map', '/wiz/terrain/map_confidence', '/wiz/terrain/grid',
+        '/wiz/terrain/overlay',
+    }
+    assert any(d['Class'] == 'rviz_default_plugins/TF' for d in manager['Displays'])

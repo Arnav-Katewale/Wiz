@@ -11,6 +11,7 @@
   <depend>wiz_interfaces</depend>
   <depend>std_msgs</depend>
   <depend>geometry_msgs</depend>
+  <depend>tf2_ros</depend>
 
   <test_depend>python3-pytest</test_depend>
 

@@ -100,8 +100,10 @@ for **simulated** telemetry (a slow 1 m circle) so the map fills; pass
 `rviz:=true` opens rviz2 with a saved view (`wiz_bringup/rviz/terrain.rviz`,
 fixed frame `map`, top-down): the map as a costmap, the confidence grid
 (switched off by default because it covers the map) and the overlay image.
-The single-frame `/wiz/terrain/grid` is not in it: it is in `base_link`, and
-nothing publishes a `map` to `base_link` transform yet. The overlay on its own:
+The launch file also starts `telemetry_tf`, which republishes each telemetry
+pose as the TF transform `map` -> `base_link`, so the view also shows the drone
+pose and the current frame's `/wiz/terrain/grid` (in `base_link`) in the map.
+With simulated telemetry that pose is simulated too. The overlay on its own:
 
 ```bash
 ros2 run rqt_image_view rqt_image_view /wiz/terrain/overlay

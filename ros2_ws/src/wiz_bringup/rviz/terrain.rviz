@@ -43,6 +43,29 @@ Visualization Manager:
         Reliability Policy: Reliable
       Use Timestamp: false
       Value: false
+    # Current single frame, in base_link (placed by the telemetry_tf transform).
+    - Class: rviz_default_plugins/Map
+      Name: Current frame grid
+      Enabled: true
+      Alpha: 0.6
+      Color Scheme: costmap
+      Draw Behind: false
+      Topic:
+        Value: /wiz/terrain/grid
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Use Timestamp: false
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Name: TF (drone pose)
+      Enabled: true
+      Show Arrows: true
+      Show Axes: true
+      Show Names: true
+      Marker Scale: 1
+      Value: true
     - Class: rviz_default_plugins/Image
       Name: Terrain overlay
       Enabled: true
