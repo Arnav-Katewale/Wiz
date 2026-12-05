@@ -23,12 +23,16 @@ and adding the pose position::
 Only the 2-D (flat ground, level drone) case is handled. Roll and pitch would
 shift where a nadir camera looks; ignoring them is an explicit assumption,
 the same one ``ground_sample_distance`` already makes.
+
+A pose may also carry ``z``, the height above that flat ground in metres
+(``None`` if unknown). It does not affect the 2-D transforms; it is carried
+so the terrain node can size ground cells from the real height.
 """
 
 import bisect
 import math
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 
 import numpy as np
 
@@ -40,17 +44,23 @@ def normalize_angle(angle: float) -> float:
 
 @dataclass(frozen=True)
 class Pose2D:
-    """Body origin position in ``map`` (metres) and heading (radians, CCW)."""
+    """Body origin position in ``map`` (metres) and heading (radians, CCW).
+
+    ``z`` is the height above the ground in metres, or ``None`` if unknown.
+    """
 
     x: float
     y: float
     yaw: float
+    z: Optional[float] = None
 
     def __post_init__(self):
         for name in ("x", "y", "yaw"):
             value = getattr(self, name)
             if not math.isfinite(value):
                 raise ValueError(f"pose {name} must be finite, got {value}")
+        if self.z is not None and not math.isfinite(self.z):
+            raise ValueError(f"pose z must be finite or None, got {self.z}")
 
 
 def yaw_from_quaternion(qx: float, qy: float, qz: float, qw: float) -> float:
@@ -75,14 +85,17 @@ def yaw_from_quaternion(qx: float, qy: float, qz: float, qw: float) -> float:
 
 
 def pose_from_telemetry(px: float, py: float,
-                        qx: float, qy: float, qz: float, qw: float) -> Pose2D:
+                        qx: float, qy: float, qz: float, qw: float,
+                        pz: Optional[float] = None) -> Pose2D:
     """2-D pose from a ``Telemetry`` position and orientation.
 
     Takes plain numbers so this stays ROS-free; ``terrain_node`` unpacks the
-    message. Altitude (``position.z``), roll and pitch are dropped: this is the
-    flat-ground, level-drone case described at the top of this module.
+    message. ``pz`` (``position.z``) is kept as the pose's height; roll and
+    pitch are dropped: this is the flat-ground, level-drone case described at
+    the top of this module.
     """
-    return Pose2D(float(px), float(py), yaw_from_quaternion(qx, qy, qz, qw))
+    z = None if pz is None else float(pz)
+    return Pose2D(float(px), float(py), yaw_from_quaternion(qx, qy, qz, qw), z)
 
 
 def body_to_map(pose: Pose2D, bx, by):
@@ -147,7 +160,8 @@ class PoseBuffer:
     * between two stored poses: linear interpolation. Position blends as
       ``p0 + f * (p1 - p0)`` with ``f = (t - t0) / (t1 - t0)``; heading blends
       the same way but along the *shorter* way round the circle, so going
-      from 179 deg to -179 deg passes through 180, not through 0.
+      from 179 deg to -179 deg passes through 180, not through 0. Height
+      ``z`` blends like position, and is ``None`` if either pose lacks it.
     * slightly newer than the newest pose (at most ``max_hold_s``): the newest
       pose is held. Extrapolating forward would guess motion we have not seen.
     * older than the oldest stored pose, or too far past the newest: ``None``,
@@ -198,4 +212,5 @@ class PoseBuffer:
         p0, p1 = self._poses[i - 1], self._poses[i]
         f = (t_s - t0) / (t1 - t0)
         yaw = normalize_angle(p0.yaw + f * normalize_angle(p1.yaw - p0.yaw))
-        return Pose2D(p0.x + f * (p1.x - p0.x), p0.y + f * (p1.y - p0.y), yaw)
+        z = None if p0.z is None or p1.z is None else p0.z + f * (p1.z - p0.z)
+        return Pose2D(p0.x + f * (p1.x - p0.x), p0.y + f * (p1.y - p0.y), yaw, z)

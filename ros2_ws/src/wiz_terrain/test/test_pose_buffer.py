@@ -68,3 +68,18 @@ def test_invalid_buffer_settings_rejected(kwargs):
 def test_non_finite_time_rejected():
     with pytest.raises(ValueError):
         PoseBuffer().add(float('inf'), Pose2D(0.0, 0.0, 0.0))
+
+
+def test_height_interpolates_with_position():
+    buf = PoseBuffer()
+    buf.add(1.0, Pose2D(0.0, 0.0, 0.0, 2.0))
+    buf.add(2.0, Pose2D(4.0, 0.0, 0.0, 3.0))
+    assert buf.pose_at(1.25).z == pytest.approx(2.25)
+    assert buf.pose_at(2.1).z == 3.0          # held with the newest pose
+
+
+def test_height_unknown_if_either_pose_lacks_it():
+    buf = PoseBuffer()
+    buf.add(1.0, Pose2D(0.0, 0.0, 0.0, 2.0))
+    buf.add(2.0, Pose2D(4.0, 0.0, 0.0))
+    assert buf.pose_at(1.5).z is None

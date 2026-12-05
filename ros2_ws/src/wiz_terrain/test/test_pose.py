@@ -167,3 +167,14 @@ def test_invalid_quaternion_rejected(q):
 def test_pose_from_telemetry():
     pose = pose_from_telemetry(3.0, -1.5, *_yaw_quaternion(0.25))
     assert (pose.x, pose.y, pose.yaw) == pytest.approx((3.0, -1.5, 0.25))
+
+
+def test_pose_from_telemetry_keeps_height():
+    assert pose_from_telemetry(0.0, 0.0, *_yaw_quaternion(0.0)).z is None
+    assert pose_from_telemetry(0.0, 0.0, *_yaw_quaternion(0.0), pz=2.5).z == 2.5
+
+
+@pytest.mark.parametrize("z", [math.nan, math.inf])
+def test_non_finite_height_rejected(z):
+    with pytest.raises(ValueError):
+        Pose2D(0.0, 0.0, 0.0, z)
