@@ -223,5 +223,8 @@ startup rather than silently clamped. Defaults are mirrored in
 `config/default.yaml`.
 
 `assumed_altitude_m` and `camera_hfov_deg` are **assumptions**, not
-measurements — there is no altitude telemetry yet, and the node logs this at
-startup.
+measurements, and the node logs this at startup. With
+`use_telemetry_altitude` (default `true`) the map instead uses the
+`/wiz/telemetry` `position.z` at each frame's time as height above flat
+ground, rescaling cells by `z / assumed_altitude_m`; frames below
+`min_altitude_m` (default `0.5`) are left out of the map.

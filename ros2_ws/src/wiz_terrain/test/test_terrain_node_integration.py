@@ -159,9 +159,9 @@ def test_terrain_node_tracks_pose_from_telemetry():
         rclpy.shutdown()
 
 
-def _telemetry(x, y, yaw):
+def _telemetry(x, y, yaw, z=3.0):
     msg = Telemetry()
-    msg.position.x, msg.position.y, msg.position.z = x, y, 3.0
+    msg.position.x, msg.position.y, msg.position.z = x, y, z
     msg.orientation.z = math.sin(yaw / 2)
     msg.orientation.w = math.cos(yaw / 2)
     return msg
@@ -436,3 +436,60 @@ def test_simulated_telemetry_puts_most_frames_in_the_map():
         for node in nodes:
             node.destroy_node()
         rclpy.shutdown()
+
+
+def _grid_and_map_at_height(z, overrides=()):
+    """Run camera + terrain with telemetry at height z.
+
+    Returns (grid resolution, frames below min altitude, map observations,
+    farthest observed map column).
+    """
+    rclpy.init()
+    camera = CameraNode()
+    terrain = TerrainNode(parameter_overrides=list(overrides))
+    talker = Node('test_altitude_talker')
+    pub = talker.create_publisher(Telemetry, '/wiz/telemetry', 10)
+    grids = []
+    talker.create_subscription(OccupancyGrid, '/wiz/terrain/grid', grids.append, 10)
+
+    def publish_and_check():
+        pub.publish(_telemetry(0.0, 0.0, 0.0, z))
+        return len(grids) >= 4
+
+    try:
+        assert _spin_until([camera, terrain, talker], publish_and_check, timeout_sec=10.0)
+        seen = np.argwhere(terrain.accumulated_map.observations > 0)
+        far_col = float(seen[:, 1].max()) if len(seen) else math.nan
+        return (grids[-1].info.resolution, terrain.frames_below_min_altitude,
+                int(terrain.accumulated_map.observations.sum()), far_col)
+    finally:
+        camera.destroy_node()
+        terrain.destroy_node()
+        talker.destroy_node()
+        rclpy.shutdown()
+
+
+def test_cells_scale_with_telemetry_height():
+    """At half the assumed altitude, cells are half the size and the footprint shrinks."""
+    res_3m, _, _, far_col_3m = _grid_and_map_at_height(3.0)
+    res_1m5, below, obs, far_col_1m5 = _grid_and_map_at_height(1.5)
+    assert res_1m5 == pytest.approx(res_3m / 2)
+    assert below == 0 and obs > 0
+    # Facing map +x from the origin: the farthest observed map column is
+    # about half as far ahead at half the height.
+    origin_col = 15.0 / 0.15
+    assert (far_col_1m5 - origin_col) == pytest.approx((far_col_3m - origin_col) / 2, abs=2)
+
+
+def test_assumed_altitude_used_when_telemetry_altitude_off():
+    res_3m, _, _, _ = _grid_and_map_at_height(3.0)
+    res, _, obs, _ = _grid_and_map_at_height(1.5, [
+        Parameter('use_telemetry_altitude', Parameter.Type.BOOL, False)])
+    assert res == pytest.approx(res_3m) and obs > 0
+
+
+def test_frames_below_min_altitude_are_not_mapped():
+    res_3m, _, _, _ = _grid_and_map_at_height(3.0)
+    res, below, obs, _ = _grid_and_map_at_height(0.2)
+    assert below > 0 and obs == 0
+    assert res == pytest.approx(res_3m)      # local grid keeps the assumed size

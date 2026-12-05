@@ -26,6 +26,14 @@ again at shutdown.
 
 A message with an unset (zero) stamp is timed by when it arrived instead.
 
+Ground scale: ``terrain.py`` sizes cells for a camera at
+``assumed_altitude_m``. Ground covered grows in proportion to height, so with
+``use_telemetry_altitude`` (default on) each frame's cells are rescaled by
+``z / assumed_altitude_m``, where ``z`` is the telemetry ``position.z`` at the
+frame's time, taken as the height above flat ground. Frames whose height is
+unknown or below ``min_altitude_m`` (e.g. on the ground) are left out of the
+map; the local grid then keeps the assumed size.
+
 ``nav_msgs/OccupancyGrid`` is reused as the transport because it is a standard
 message that rviz2 renders natively, but its value range carries a
 *traversability cost*, not an occupancy probability:
@@ -114,6 +122,11 @@ class TerrainNode(Node):
         # A missing load file just means an empty map (e.g. the first run).
         self.declare_parameter('map_load_path', '')
         self.declare_parameter('map_save_path', '')
+        # Size ground cells from the telemetry height (position.z, taken as
+        # height above flat ground) instead of assumed_altitude_m. Frames
+        # lower than min_altitude_m are not added to the map.
+        self.declare_parameter('use_telemetry_altitude', True)
+        self.declare_parameter('min_altitude_m', 0.5)
 
         try:
             self._config = self._config_from_parameters()
@@ -141,6 +154,10 @@ class TerrainNode(Node):
                     'map_confidence_full_at must not exceed map_max_observations, '
                     'or confidence could never reach 100'
                 )
+            self._use_altitude = bool(get('use_telemetry_altitude'))
+            self._min_altitude_m = float(get('min_altitude_m'))
+            if not self._min_altitude_m > 0:
+                raise ValueError(f'min_altitude_m must be > 0, got {self._min_altitude_m}')
             self._map_save_path = str(get('map_save_path'))
             load_path = str(get('map_load_path'))
             if load_path and os.path.exists(load_path):
@@ -166,6 +183,7 @@ class TerrainNode(Node):
         self._pose = None
         self._telemetry_rejected = 0
         self._frames_without_pose = 0
+        self._frames_below_min_altitude = 0
 
         self._sub = self.create_subscription(
             Image, '/wiz/camera/raw', self._on_frame, 10
@@ -203,6 +221,11 @@ class TerrainNode(Node):
             f'{self._config.camera_hfov_deg:.1f} deg HFOV '
             f'-> {gsd * 100.0:.2f} cm/pixel'
         )
+        if self._use_altitude:
+            self.get_logger().info(
+                'map cells are rescaled by telemetry height / assumed altitude '
+                f'(frames below {self._min_altitude_m:.2f} m are not mapped)'
+            )
 
     def _config_from_parameters(self) -> TerrainConfig:
         get = lambda name: self.get_parameter(name).value  # noqa: E731
@@ -239,7 +262,7 @@ class TerrainNode(Node):
     def _on_telemetry(self, msg: Telemetry) -> None:
         p, q = msg.position, msg.orientation
         try:
-            pose = pose_from_telemetry(p.x, p.y, q.x, q.y, q.z, q.w)
+            pose = pose_from_telemetry(p.x, p.y, q.x, q.y, q.z, q.w, pz=p.z)
         except ValueError as exc:
             self._telemetry_rejected += 1
             self.get_logger().warn(f'ignoring unusable telemetry pose: {exc}')
@@ -283,18 +306,33 @@ class TerrainNode(Node):
             return
 
         self._frames_processed += 1
-        self._publish_grid(result, msg)
-        self._update_map(result, msg)
+        pose = self._poses.pose_at(self._stamp_seconds(msg.header.stamp))
+        scale = self._altitude_scale(pose)
+        self._publish_grid(result, msg, scale or 1.0)
+        self._update_map(result, msg, pose, scale)
 
         if self._publish_overlay:
             self._publish_overlay_image(result, msg)
 
-    def _publish_grid(self, result, source_msg: Image) -> None:
+    def _altitude_scale(self, pose):
+        """Factor to apply to the assumed-altitude cell size, or None if unusable.
+
+        1.0 when use_telemetry_altitude is off. Otherwise height /
+        assumed_altitude_m, or None when the frame has no pose, the pose has
+        no height, or the height is below min_altitude_m.
+        """
+        if not self._use_altitude:
+            return 1.0
+        if pose is None or pose.z is None or pose.z < self._min_altitude_m:
+            return None
+        return pose.z / self._config.assumed_altitude_m
+
+    def _publish_grid(self, result, source_msg: Image, scale: float = 1.0) -> None:
         data, width, height = to_occupancy_row_major(result.grid)
 
         resized_h, resized_w = result.resized.shape[:2]
-        lateral_cell = result.cell_size_m
-        forward_cell = result.ground_sample_distance_m * (
+        lateral_cell = result.cell_size_m * scale
+        forward_cell = result.ground_sample_distance_m * scale * (
             resized_h / float(self._config.grid_rows)
         )
         if lateral_cell > 0 and not self._warned_cell_aspect:
@@ -334,9 +372,8 @@ class TerrainNode(Node):
             return self.get_clock().now().nanoseconds / 1e9
         return stamp.sec + stamp.nanosec / 1e9
 
-    def _update_map(self, result, source_msg: Image) -> None:
+    def _update_map(self, result, source_msg: Image, pose, scale) -> None:
         """Merge this frame into the persistent map and publish the map."""
-        pose = self._poses.pose_at(self._stamp_seconds(source_msg.header.stamp))
         if pose is None:
             self._frames_without_pose += 1
             self.get_logger().warn(
@@ -344,7 +381,16 @@ class TerrainNode(Node):
                 throttle_duration_sec=5.0,
             )
             return
-        self._map.integrate(result.grid, pose, result.cell_size_m)
+        if scale is None:
+            self._frames_below_min_altitude += 1
+            height = 'unknown' if pose.z is None else f'{pose.z:.2f} m'
+            self.get_logger().warn(
+                f'telemetry height {height} is below min_altitude_m '
+                f'{self._min_altitude_m:.2f} m or missing; frame not added to the map',
+                throttle_duration_sec=5.0,
+            )
+            return
+        self._map.integrate(result.grid, pose, result.cell_size_m * scale)
 
         data, _, _ = self._map.to_occupancy()
         self._map_pub.publish(self._map_message(data, source_msg.header.stamp))
@@ -376,6 +422,11 @@ class TerrainNode(Node):
     def frames_without_pose(self) -> int:
         """Frames left out of the map because no pose was known for their time."""
         return self._frames_without_pose
+
+    @property
+    def frames_below_min_altitude(self) -> int:
+        """Frames left out of the map because their height was missing or too low."""
+        return self._frames_below_min_altitude
 
     def _publish_overlay_image(self, result, source_msg: Image) -> None:
         try:

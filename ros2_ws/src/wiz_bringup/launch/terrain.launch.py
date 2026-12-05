@@ -30,8 +30,8 @@ def generate_launch_description():
         DeclareLaunchArgument('frame_rate', default_value='15.0'),
         DeclareLaunchArgument('grid_rows', default_value='24'),
         DeclareLaunchArgument('grid_cols', default_value='32'),
-        # Ground scale is an ASSUMPTION in this sprint, not a measurement:
-        # there is no altitude telemetry yet.
+        # Ground scale for the camera model; terrain_node rescales it by the
+        # telemetry height (use_telemetry_altitude, on by default).
         DeclareLaunchArgument('assumed_altitude_m', default_value='3.0'),
         DeclareLaunchArgument('camera_hfov_deg', default_value='70.0'),
         # The map needs a pose on /wiz/telemetry. With no flight controller

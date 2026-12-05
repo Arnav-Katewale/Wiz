@@ -168,7 +168,9 @@ def ground_sample_distance(config: TerrainConfig, width_px: int) -> float:
     4. the lens is rectilinear with horizontal field of view
        ``camera_hfov_deg`` and no distortion.
 
-    Sprint 5 replaces assumption 3 (and relaxes 1) with real pose input.
+    ``terrain_node`` replaces assumption 3 with the telemetry height when
+    ``use_telemetry_altitude`` is on, by rescaling the result (ground size
+    is proportional to altitude).
     """
     if width_px < 1:
         raise ValueError(f"width_px must be >= 1, got {width_px}")

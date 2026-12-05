@@ -117,8 +117,10 @@ cell_size              = ground_sample_distance * (image_width / grid_cols)
 
 This assumes a nadir camera, flat level ground, exact altitude, and a
 rectilinear undistorted lens. None of these are verified in Sprint 4; the
-node logs the assumption at startup. Sprint 5 replaces the altitude
-assumption with real pose.
+node logs the assumption at startup. In Sprint 5 `terrain_node` replaces the
+altitude assumption with the telemetry height: cells are rescaled by
+`z / assumed_altitude_m` (parameter `use_telemetry_altitude`, default on;
+frames below `min_altitude_m` are not mapped).
 
 `OccupancyGrid` carries a single `resolution`, so cells must be square. The
 defaults (320 px wide, 24x32 grid) give exactly 10x10 px cells; the node

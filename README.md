@@ -120,9 +120,11 @@ Grid cells carry a **traversability cost**, not an occupancy probability:
 `0` clear, `100` impassable, `-1` unknown.
 
 **Scope and limits.** The map uses a 2-D pose (x, y, heading) only.
-Metric scale is derived from *declared* `assumed_altitude_m` and
-`camera_hfov_deg` parameters assuming a nadir camera over flat ground — an
-assumption, not a measurement, because there is no altitude telemetry yet.
+Metric scale comes from `camera_hfov_deg` and the telemetry height
+(`position.z`, taken as height above flat ground), assuming a nadir camera;
+`assumed_altitude_m` is used only when `use_telemetry_altitude:=false`.
+Frames below `min_altitude_m` (0.5 m) are not mapped. The simulated
+telemetry flies at 1.5 m, so its scale is simulated too.
 With the simulated telemetry, the map shows where frames *would* land; it is
 not a map of a real place. All testing to date is on synthetic or file-based imagery:
 there has been **no real-terrain, field or in-flight validation**.
